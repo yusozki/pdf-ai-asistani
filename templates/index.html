@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>PDF AI Asistanı</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="page">
+        <div class="container">
+            <div class="header">
+                <div>
+                    <h1>PDF AI Asistanı</h1>
+                    <p class="subtitle">Çoklu PDF yükle, local yapay zekâ ile belge tabanlı soru sor.</p>
+                </div>
+
+                <div class="badge">
+                    Local RAG
+                </div>
+            </div>
+
+            <div id="message" class="hidden"></div>
+
+            <div class="card upload-box">
+                <div class="card-title">
+                    <h2>1. PDF Yükle</h2>
+                    <span>Bir veya birden fazla PDF seçebilirsin.</span>
+                </div>
+
+                <form id="uploadForm">
+                    <label class="file-label" for="filesInput">
+                        <div class="file-icon">PDF</div>
+                        <div>
+                            <strong>PDF dosyalarını seç</strong>
+                            <p>Dosyaları seçtikten sonra yükle butonuna bas.</p>
+                        </div>
+                    </label>
+
+                    <input type="file" id="filesInput" name="files" accept=".pdf" multiple required>
+
+                    <div id="selectedFiles" class="selected-files hidden"></div>
+
+                    <button id="uploadButton" type="submit">PDF'leri Yükle</button>
+                </form>
+
+                <div id="uploadProgressBox" class="progress-box hidden">
+                    <div class="progress-info">
+                        <span>PDF yükleniyor ve işleniyor...</span>
+                        <span id="uploadPercent">0%</span>
+                    </div>
+
+                    <div class="progress-track">
+                        <div id="uploadProgressBar" class="progress-bar"></div>
+                    </div>
+
+                    <p class="progress-note">
+                        PDF büyükse veya embedding modeli yavaşsa bu işlem biraz sürebilir.
+                    </p>
+                </div>
+            </div>
+
+            <div class="card documents-box">
+                <div class="card-title">
+                    <h2>2. Yüklenen PDF'ler</h2>
+                    <span>İstersen tek tek silebilirsin.</span>
+                </div>
+
+                <ul id="documentList">
+                    <li class="empty-item">Henüz PDF yüklenmedi.</li>
+                </ul>
+            </div>
+
+            <div id="askSection" class="card ask-box hidden">
+                <div class="card-title">
+                    <h2>3. PDF'lere Soru Sor</h2>
+                    <span>Sistem en alakalı bölümleri bulup local modele gönderir.</span>
+                </div>
+
+                <label>Sorun:</label>
+                <textarea id="questionInput" rows="4" placeholder="Bu belgelerde ana konu nedir?"></textarea>
+
+                <button id="askButton" type="button">Sor</button>
+
+                <div id="thinkingBox" class="thinking-box hidden">
+                    <div class="thinking-header">
+                        <span>Local yapay zekâ cevap hazırlıyor...</span>
+                    </div>
+
+                    <div class="indeterminate-track">
+                        <div class="indeterminate-bar"></div>
+                    </div>
+
+                    <p class="progress-note">
+                        İlk cevap daha yavaş gelebilir; model belleğe yükleniyor olabilir.
+                    </p>
+                </div>
+            </div>
+
+            <div id="answerBox" class="card answer-box hidden">
+                <div class="card-title">
+                    <h2>Cevap</h2>
+                    <span>Local modelin PDF kaynaklarına göre ürettiği yanıt.</span>
+                </div>
+
+                <p id="answerText"></p>
+            </div>
+
+            <div id="sourcesBox" class="card sources-box hidden">
+                <div class="card-title">
+                    <h2>Kullanılan Kaynaklar</h2>
+                    <span>Cevaba temel olan PDF bölümleri.</span>
+                </div>
+
+                <ul id="sourcesList"></ul>
+            </div>
+
+            <div id="chunksBox" class="card chunks-box hidden">
+                <div class="card-title">
+                    <h2>Bulunan Alakalı PDF Bölümleri</h2>
+                    <span>Sistemin seçtiği ham belge parçaları.</span>
+                </div>
+
+                <div id="chunksList"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const uploadForm = document.getElementById("uploadForm");
+        const filesInput = document.getElementById("filesInput");
+        const selectedFiles = document.getElementById("selectedFiles");
+
+        const uploadButton = document.getElementById("uploadButton");
+        const uploadProgressBox = document.getElementById("uploadProgressBox");
+        const uploadProgressBar = document.getElementById("uploadProgressBar");
+        const uploadPercent = document.getElementById("uploadPercent");
+
+        const messageBox = document.getElementById("message");
+        const documentList = document.getElementById("documentList");
+
+        const askSection = document.getElementById("askSection");
+        const questionInput = document.getElementById("questionInput");
+        const askButton = document.getElementById("askButton");
+        const thinkingBox = document.getElementById("thinkingBox");
+
+        const answerBox = document.getElementById("answerBox");
+        const answerText = document.getElementById("answerText");
+
+        const sourcesBox = document.getElementById("sourcesBox");
+        const sourcesList = document.getElementById("sourcesList");
+
+        const chunksBox = document.getElementById("chunksBox");
+        const chunksList = document.getElementById("chunksList");
+
+        function showMessage(text, type = "success") {
+            messageBox.textContent = text;
+            messageBox.className = type === "error" ? "message error" : "message success";
+            messageBox.classList.remove("hidden");
+        }
+
+        function hideMessage() {
+            messageBox.classList.add("hidden");
+            messageBox.textContent = "";
+        }
+
+        function clearAnswerArea() {
+            answerBox.classList.add("hidden");
+            answerText.textContent = "";
+
+            sourcesBox.classList.add("hidden");
+            sourcesList.innerHTML = "";
+
+            chunksBox.classList.add("hidden");
+            chunksList.innerHTML = "";
+        }
+
+        function setUploadProgress(percent) {
+            uploadProgressBar.style.width = `${percent}%`;
+            uploadPercent.textContent = `${percent}%`;
+        }
+
+        function renderSelectedFiles() {
+            const files = filesInput.files;
+            selectedFiles.innerHTML = "";
+
+            if (!files || files.length === 0) {
+                selectedFiles.classList.add("hidden");
+                return;
+            }
+
+            selectedFiles.classList.remove("hidden");
+
+            const title = document.createElement("strong");
+            title.textContent = "Seçilen dosyalar:";
+            selectedFiles.appendChild(title);
+
+            const ul = document.createElement("ul");
+
+            for (const file of files) {
+                const li = document.createElement("li");
+                li.textContent = `${file.name} - ${(file.size / 1024 / 1024).toFixed(2)} MB`;
+                ul.appendChild(li);
+            }
+
+            selectedFiles.appendChild(ul);
+        }
+
+        function renderDocuments(documents) {
+            documentList.innerHTML = "";
+
+            if (!documents || documents.length === 0) {
+                const li = document.createElement("li");
+                li.className = "empty-item";
+                li.textContent = "Henüz PDF yüklenmedi.";
+                documentList.appendChild(li);
+
+                askSection.classList.add("hidden");
+                clearAnswerArea();
+                return;
+            }
+
+            documents.forEach((doc) => {
+                const li = document.createElement("li");
+                li.className = "document-item";
+
+                const info = document.createElement("div");
+                info.className = "document-info";
+
+                const name = document.createElement("strong");
+                name.textContent = doc.filename;
+
+                const meta = document.createElement("span");
+                meta.textContent = `${doc.text_length} karakter • ${doc.chunk_count} parça`;
+
+                info.appendChild(name);
+                info.appendChild(meta);
+
+                const deleteButton = document.createElement("button");
+                deleteButton.textContent = "Sil";
+                deleteButton.className = "delete-button";
+                deleteButton.dataset.id = doc.id;
+
+                li.appendChild(info);
+                li.appendChild(deleteButton);
+
+                documentList.appendChild(li);
+            });
+
+            askSection.classList.remove("hidden");
+        }
+
+        filesInput.addEventListener("change", renderSelectedFiles);
+
+        uploadForm.addEventListener("submit", function (event) {
+            event.preventDefault();
+
+            hideMessage();
+            clearAnswerArea();
+
+            const files = filesInput.files;
+
+            if (!files || files.length === 0) {
+                showMessage("Lütfen en az bir PDF seç.", "error");
+                return;
+            }
+
+            const formData = new FormData();
+
+            for (const file of files) {
+                formData.append("files", file);
+            }
+
+            uploadButton.disabled = true;
+            uploadButton.textContent = "Yükleniyor...";
+            uploadProgressBox.classList.remove("hidden");
+            setUploadProgress(0);
+
+            const xhr = new XMLHttpRequest();
+
+            xhr.open("POST", "/api/upload");
+
+            xhr.upload.onprogress = function (event) {
+                if (event.lengthComputable) {
+                    const percent = Math.round((event.loaded / event.total) * 100);
+                    setUploadProgress(percent);
+                }
+            };
+
+            xhr.onload = function () {
+                uploadButton.disabled = false;
+                uploadButton.textContent = "PDF'leri Yükle";
+
+                try {
+                    const data = JSON.parse(xhr.responseText);
+
+                    if (xhr.status < 200 || xhr.status >= 300) {
+                        throw new Error(data.detail || "PDF yükleme hatası.");
+                    }
+
+                    setUploadProgress(100);
+                    showMessage(data.message, "success");
+                    renderDocuments(data.documents);
+                    filesInput.value = "";
+                    renderSelectedFiles();
+
+                    setTimeout(() => {
+                        uploadProgressBox.classList.add("hidden");
+                        setUploadProgress(0);
+                    }, 1200);
+
+                } catch (error) {
+                    uploadProgressBox.classList.add("hidden");
+                    setUploadProgress(0);
+                    showMessage(error.message, "error");
+                }
+            };
+
+            xhr.onerror = function () {
+                uploadButton.disabled = false;
+                uploadButton.textContent = "PDF'leri Yükle";
+                uploadProgressBox.classList.add("hidden");
+                setUploadProgress(0);
+                showMessage("Bağlantı hatası oluştu.", "error");
+            };
+
+            xhr.send(formData);
+        });
+
+        documentList.addEventListener("click", async function (event) {
+            if (!event.target.classList.contains("delete-button")) {
+                return;
+            }
+
+            const docId = event.target.dataset.id;
+
+            try {
+                const response = await fetch(`/api/documents/${docId}`, {
+                    method: "DELETE"
+                });
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(data.detail || "PDF silme hatası.");
+                }
+
+                showMessage(data.message, "success");
+                renderDocuments(data.documents);
+            } catch (error) {
+                showMessage(error.message, "error");
+            }
+        });
+
+        askButton.addEventListener("click", async function () {
+            hideMessage();
+            clearAnswerArea();
+
+            const question = questionInput.value.trim();
+
+            if (!question) {
+                showMessage("Lütfen bir soru yaz.", "error");
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append("question", question);
+
+            askButton.disabled = true;
+            askButton.textContent = "Cevap hazırlanıyor...";
+            thinkingBox.classList.remove("hidden");
+
+            try {
+                const response = await fetch("/api/ask", {
+                    method: "POST",
+                    body: formData
+                });
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(data.detail || "Soru sorma hatası.");
+                }
+
+                answerText.textContent = data.answer;
+                answerBox.classList.remove("hidden");
+
+                sourcesList.innerHTML = "";
+
+                if (data.sources && data.sources.length > 0) {
+                    data.sources.forEach((source) => {
+                        const li = document.createElement("li");
+                        li.textContent = `${source.filename} • Bölüm ${source.chunk_id} • Benzerlik: ${source.score}`;
+                        sourcesList.appendChild(li);
+                    });
+
+                    sourcesBox.classList.remove("hidden");
+                }
+
+                chunksList.innerHTML = "";
+
+                if (data.relevant_chunks && data.relevant_chunks.length > 0) {
+                    data.relevant_chunks.forEach((chunk, index) => {
+                        const chunkDiv = document.createElement("div");
+                        chunkDiv.className = "chunk";
+
+                        const title = document.createElement("h3");
+                        title.textContent = `Bölüm ${index + 1} • ${chunk.filename} • PDF Bölüm No: ${chunk.chunk_id} • Benzerlik: ${chunk.score}`;
+
+                        const pre = document.createElement("pre");
+                        pre.textContent = chunk.text;
+
+                        chunkDiv.appendChild(title);
+                        chunkDiv.appendChild(pre);
+                        chunksList.appendChild(chunkDiv);
+                    });
+
+                    chunksBox.classList.remove("hidden");
+                }
+            } catch (error) {
+                showMessage(error.message, "error");
+            } finally {
+                askButton.disabled = false;
+                askButton.textContent = "Sor";
+                thinkingBox.classList.add("hidden");
+            }
+        });
+    </script>
+</body>
+</html>
