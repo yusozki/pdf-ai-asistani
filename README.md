@@ -29,6 +29,13 @@ Bu proje OpenAI API kullanmaz. Cevap üretme ve embedding işlemleri Ollama üze
 - Nomic Embed Text
 - pypdf
 
+
+<img width="687" height="909" alt="1" src="https://github.com/user-attachments/assets/2a254cd1-4f68-44cd-97f7-353c0f7ddfb8" />
+<img width="679" height="904" alt="2" src="https://github.com/user-attachments/assets/e77806d3-272a-4887-88d0-81dc87c20235" />
+
+
+
+
 ## Kurulum
 
 Projeyi indirdikten sonra sanal ortam oluştur:
